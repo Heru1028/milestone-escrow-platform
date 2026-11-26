@@ -1,0 +1,494 @@
+<div class="min-h-screen bg-slate-950 text-slate-100">
+  <!-- Top Bar -->
+  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-20">
+    <div class="max-w-7xl mx-auto px-6 py-4 flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 font-bold">
+          E
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-lg font-bold text-white tracking-tight">EscrowFlow</h1>
+            <span
+              class="px-2 py-0.5 text-[11px] font-semibold rounded-full border"
+              [class]="paymentMode() === 'STRIPE' ? 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30' : 'bg-amber-500/15 text-amber-300 border-amber-500/30'"
+            >
+              {{ paymentMode() === 'STRIPE' ? 'Stripe Connect Live' : 'Dev Simulator Mode' }}
+            </span>
+          </div>
+          <p class="text-xs text-slate-400">
+            Double-Entry ACID Ledger · Idempotent Escrow · Automated PDF Invoicing
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3">
+        <!-- Quick Role Switcher for Live Portfolio Demos -->
+        <div class="hidden md:flex items-center gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
+          <span class="text-[11px] text-slate-500 px-2">Demo Role:</span>
+          <button
+            (click)="switchDemoRole('client@demo.com')"
+            [class]="user()?.role === 'CLIENT' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'"
+            class="px-2.5 py-1 rounded text-xs font-medium transition"
+          >
+            Client
+          </button>
+          <button
+            (click)="switchDemoRole('freelancer@demo.com')"
+            [class]="user()?.role === 'FREELANCER' ? 'bg-sky-600 text-white' : 'text-slate-400 hover:text-white'"
+            class="px-2.5 py-1 rounded text-xs font-medium transition"
+          >
+            Freelancer
+          </button>
+          <button
+            (click)="switchDemoRole('admin@demo.com')"
+            [class]="user()?.role === 'ADMIN' ? 'bg-amber-600 text-white' : 'text-slate-400 hover:text-white'"
+            class="px-2.5 py-1 rounded text-xs font-medium transition"
+          >
+            Mediator
+          </button>
+        </div>
+
+        <div class="text-right">
+          <div class="text-sm font-medium text-white">{{ user()?.fullName }}</div>
+          <div class="text-xs text-slate-400">{{ user()?.role }} · {{ user()?.email }}</div>
+        </div>
+        <button
+          (click)="auth.logout()"
+          class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 border border-slate-700 transition"
+        >
+          Sign Out
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-6 py-8 space-y-6">
+    <!-- Toast Banner -->
+    @if (toast(); as t) {
+      <div
+        class="p-4 rounded-xl border text-sm flex items-center justify-between"
+        [class]="
+          t.type === 'success'
+            ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+            : t.type === 'error'
+              ? 'bg-rose-500/10 border-rose-500/30 text-rose-200'
+              : 'bg-sky-500/10 border-sky-500/30 text-sky-200'
+        "
+      >
+        <span>{{ t.message }}</span>
+        <button (click)="toast.set(null)" class="text-xs opacity-70 hover:opacity-100 ml-4">Dismiss</button>
+      </div>
+    }
+
+    <!-- KPI Cards -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+        <div class="text-xs font-medium text-slate-400 uppercase tracking-wider">Escrow Trust Balance</div>
+        <div class="mt-2 text-2xl font-bold text-sky-400">{{ formatUsd(escrowBalanceCents()) }}</div>
+        <div class="mt-1 text-xs text-slate-500">Account: ESCROW_HOLD</div>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+        <div class="text-xs font-medium text-slate-400 uppercase tracking-wider">Freelancer Payouts</div>
+        <div class="mt-2 text-2xl font-bold text-emerald-400">{{ formatUsd(releasedPayoutsCents()) }}</div>
+        <div class="mt-1 text-xs text-slate-500">Account: FREELANCER_PAYOUT</div>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+        <div class="text-xs font-medium text-slate-400 uppercase tracking-wider">Platform Fees (10%)</div>
+        <div class="mt-2 text-2xl font-bold text-indigo-400">{{ formatUsd(platformFeesCents()) }}</div>
+        <div class="mt-1 text-xs text-slate-500">Account: PLATFORM_FEE</div>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+        <div class="text-xs font-medium text-slate-400 uppercase tracking-wider">Ledger Audit & Disputes</div>
+        <div class="mt-2 flex items-center gap-2">
+          <span
+            class="px-2.5 py-1 rounded-full text-xs font-bold border"
+            [class]="ledger()?.isBalanced ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' : 'bg-rose-500/15 text-rose-300 border-rose-500/30'"
+          >
+            {{ ledger()?.isBalanced ? 'BALANCED ($0.00)' : 'IMBALANCED' }}
+          </span>
+          <span class="text-xs text-slate-400">{{ activeDisputesCount() }} Dispute(s)</span>
+        </div>
+        <div class="mt-2 text-xs text-slate-500">{{ ledger()?.totalEntries ?? 0 }} immutable journal legs</div>
+      </div>
+    </section>
+
+    <!-- Navigation Tabs -->
+    <div class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-3">
+      <div class="flex gap-2">
+        <button
+          (click)="activeTab.set('contracts')"
+          [class]="activeTab() === 'contracts' ? 'bg-slate-800 text-white border-slate-700' : 'text-slate-400 border-transparent hover:text-slate-200'"
+          class="px-4 py-2 rounded-lg text-sm font-medium border transition"
+        >
+          Contracts & Milestones ({{ contracts().length }})
+        </button>
+        <button
+          (click)="activeTab.set('ledger')"
+          [class]="activeTab() === 'ledger' ? 'bg-slate-800 text-white border-slate-700' : 'text-slate-400 border-transparent hover:text-slate-200'"
+          class="px-4 py-2 rounded-lg text-sm font-medium border transition"
+        >
+          Double-Entry Ledger Audit
+        </button>
+        <button
+          (click)="activeTab.set('reminders')"
+          [class]="activeTab() === 'reminders' ? 'bg-slate-800 text-white border-slate-700' : 'text-slate-400 border-transparent hover:text-slate-200'"
+          class="px-4 py-2 rounded-lg text-sm font-medium border transition"
+        >
+          Automated Reminders ({{ reminders().length }})
+        </button>
+      </div>
+
+      <div class="flex items-center gap-2">
+        @if (user()?.role === 'CLIENT') {
+          <button
+            (click)="showCreateContract.set(true)"
+            class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold transition"
+          >
+            + New Contract
+          </button>
+        }
+        <button
+          (click)="refreshAll()"
+          class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm border border-slate-700 transition"
+        >
+          Refresh
+        </button>
+      </div>
+    </div>
+
+    <!-- TAB 1: CONTRACTS & MILESTONES -->
+    @if (activeTab() === 'contracts') {
+      <div class="space-y-6">
+        @for (contract of contracts(); track contract.id) {
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden">
+            <div class="p-6 border-b border-slate-800 flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <h2 class="text-lg font-bold text-white">{{ contract.title }}</h2>
+                <p class="text-sm text-slate-400 mt-1">{{ contract.description }}</p>
+                <div class="mt-3 flex flex-wrap gap-4 text-xs text-slate-400">
+                  <span>Client: <strong class="text-slate-200">{{ contract.client.fullName }}</strong></span>
+                  <span>Freelancer: <strong class="text-slate-200">{{ contract.freelancer.fullName }}</strong></span>
+                  <span>Platform Fee: <strong class="text-indigo-300">{{ (contract.platformFeeBps / 100).toFixed(1) }}%</strong></span>
+                </div>
+              </div>
+              <span class="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-300 border border-emerald-500/30">
+                {{ contract.status }}
+              </span>
+            </div>
+
+            <div class="divide-y divide-slate-800">
+              @for (ms of contract.milestones; track ms.id) {
+                <div class="p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:bg-slate-800/30 transition">
+                  <div class="space-y-1.5 max-w-2xl">
+                    <div class="flex flex-wrap items-center gap-2.5">
+                      <span class="font-semibold text-white">{{ ms.title }}</span>
+                      <span
+                        class="px-2.5 py-0.5 rounded-full text-[11px] font-bold border"
+                        [class]="statusBadgeClass(ms.status)"
+                      >
+                        {{ ms.status }}
+                      </span>
+                      <span class="text-sm font-bold text-emerald-400">{{ formatUsd(ms.amountCents) }}</span>
+                    </div>
+                    <p class="text-xs text-slate-400">{{ ms.description }}</p>
+                    <div class="text-xs text-slate-500 flex flex-wrap gap-3">
+                      <span>Due: {{ ms.dueDate | date:'mediumDate' }}</span>
+                      @if (ms.paymentRecords?.[0]; as pay) {
+                        <span>Ref: <code class="text-slate-300">{{ pay.externalIntentId }}</code></span>
+                        @if (pay.externalTransferId) {
+                          <span>Transfer: <code class="text-emerald-300">{{ pay.externalTransferId }}</code></span>
+                        }
+                      }
+                    </div>
+                    @if (ms.deliverableNote) {
+                      <div class="mt-2 p-2.5 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-xs text-indigo-200">
+                        <strong>Deliverable:</strong> {{ ms.deliverableNote }}
+                      </div>
+                    }
+                    @if (ms.disputeReason) {
+                      <div class="mt-2 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-xs text-rose-200">
+                        <strong>Dispute Note:</strong> {{ ms.disputeReason }}
+                      </div>
+                    }
+                  </div>
+
+                  <!-- Contextual Actions -->
+                  <div class="flex flex-wrap items-center gap-2">
+                    @if (user()?.role === 'CLIENT' && ms.status === 'DRAFT') {
+                      <button
+                        (click)="fundMilestone(ms, false)"
+                        [disabled]="busyId() === ms.id"
+                        class="px-3.5 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition"
+                      >
+                        Fund Escrow
+                      </button>
+                    }
+
+                    @if (user()?.role === 'CLIENT' && lastIdempotencyKeys()[ms.id]) {
+                      <button
+                        (click)="fundMilestone(ms, true)"
+                        [disabled]="busyId() === ms.id"
+                        class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/30 text-xs font-medium transition"
+                        title="Replay the exact same Idempotency-Key to prove zero double-charging"
+                      >
+                        Test Idempotent Retry
+                      </button>
+                    }
+
+                    @if (user()?.role === 'FREELANCER' && ms.status === 'FUNDED') {
+                      <button
+                        (click)="submitWork(ms)"
+                        [disabled]="busyId() === ms.id"
+                        class="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition"
+                      >
+                        Submit Deliverable
+                      </button>
+                    }
+
+                    @if (user()?.role === 'CLIENT' && (ms.status === 'FUNDED' || ms.status === 'SUBMITTED')) {
+                      <button
+                        (click)="releaseMilestone(ms)"
+                        [disabled]="busyId() === ms.id"
+                        class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition"
+                      >
+                        Release Payout
+                      </button>
+                    }
+
+                    @if (ms.status === 'FUNDED' || ms.status === 'SUBMITTED') {
+                      <button
+                        (click)="openDispute(ms)"
+                        [disabled]="busyId() === ms.id"
+                        class="px-3 py-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-xs font-medium transition"
+                      >
+                        Dispute / Hold
+                      </button>
+                    }
+
+                    @if (user()?.role === 'ADMIN' && ms.status === 'DISPUTED') {
+                      <button
+                        (click)="openResolveModal(ms)"
+                        class="px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold transition"
+                      >
+                        Resolve Dispute
+                      </button>
+                    }
+
+                    @if (ms.status !== 'DRAFT') {
+                      <button
+                        (click)="downloadReceipt(ms)"
+                        class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium transition"
+                      >
+                        PDF Receipt
+                      </button>
+                    }
+                  </div>
+                </div>
+              }
+            </div>
+          </div>
+        } @empty {
+          <div class="bg-slate-900 border border-slate-800 rounded-xl p-12 text-center text-slate-400">
+            No contracts found for your account yet.
+          </div>
+        }
+      </div>
+    }
+
+    <!-- TAB 2: DOUBLE-ENTRY LEDGER AUDIT -->
+    @if (activeTab() === 'ledger' && ledger(); as report) {
+      <div class="space-y-6">
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 class="text-base font-bold text-white">PostgreSQL ACID Double-Entry Ledger Proof</h2>
+            <p class="text-xs text-slate-400 mt-1">
+              Every funding, payout release, refund, and dispute split writes immutable DEBIT and CREDIT legs summing strictly to $0.00.
+            </p>
+          </div>
+          <div class="flex items-center gap-4 text-xs">
+            <div>Total Debits: <strong class="text-rose-300">{{ formatUsd(report.globalDebitsCents) }}</strong></div>
+            <div>Total Credits: <strong class="text-emerald-300">{{ formatUsd(report.globalCreditsCents) }}</strong></div>
+            <span class="px-3 py-1 rounded-full font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+              Imbalance: {{ formatUsd(report.netImbalanceCents) }}
+            </span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          @for (acc of report.accounts; track acc.id) {
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+              <div class="text-xs font-mono text-emerald-400">{{ acc.code }}</div>
+              <div class="text-sm font-semibold text-white mt-0.5">{{ acc.name }}</div>
+              <div class="mt-3 text-xl font-bold text-white">{{ formatUsd(acc.balanceCents) }}</div>
+              <div class="mt-2 flex justify-between text-[11px] text-slate-400">
+                <span>DR: {{ formatUsd(acc.debitsCents) }}</span>
+                <span>CR: {{ formatUsd(acc.creditsCents) }}</span>
+              </div>
+            </div>
+          }
+        </div>
+
+        <div class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+          <div class="px-6 py-4 border-b border-slate-800 font-semibold text-sm text-white">
+            Immutable Journal Transactions
+          </div>
+          <div class="divide-y divide-slate-800">
+            @for (tx of report.transactions; track tx.id) {
+              <div class="p-5 space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex items-center gap-2">
+                    <span class="px-2 py-0.5 rounded text-[11px] font-mono bg-slate-800 text-sky-300 border border-slate-700">
+                      {{ tx.referenceType }}
+                    </span>
+                    <span class="text-sm font-medium text-white">{{ tx.description }}</span>
+                  </div>
+                  <span class="text-xs text-slate-500">{{ tx.createdAt | date:'short' }} · {{ tx.id.slice(0, 8) }}</span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                  @for (entry of tx.entries; track entry.id) {
+                    <div class="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between text-xs">
+                      <span class="font-mono text-slate-300">{{ entry.account.code }}</span>
+                      <span [class]="entry.direction === 'DEBIT' ? 'text-rose-400 font-semibold' : 'text-emerald-400 font-semibold'">
+                        {{ entry.direction }} {{ formatUsd(entry.amountCents) }}
+                      </span>
+                    </div>
+                  }
+                </div>
+              </div>
+            } @empty {
+              <div class="p-8 text-center text-sm text-slate-400">
+                No ledger transactions yet. Fund a milestone to see live double-entry accounting!
+              </div>
+            }
+          </div>
+        </div>
+      </div>
+    }
+
+    <!-- TAB 3: AUTOMATED REMINDERS -->
+    @if (activeTab() === 'reminders') {
+      <div class="space-y-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 class="text-base font-bold text-white">Automated Overdue Payment Reminders (&#64;nestjs/schedule)</h2>
+            <p class="text-xs text-slate-400 mt-1">
+              Runs hourly via cron to detect overdue DRAFT or SUBMITTED milestones and dispatch deduplicated notifications.
+            </p>
+          </div>
+          <button
+            (click)="runOverdueScan()"
+            class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition"
+          >
+            Run Overdue Scan Now
+          </button>
+        </div>
+
+        <div class="bg-slate-900 border border-slate-800 rounded-xl divide-y divide-slate-800">
+          @for (rem of reminders(); track rem.id) {
+            <div class="p-5 flex flex-wrap items-start justify-between gap-4">
+              <div class="space-y-1">
+                <div class="flex items-center gap-2">
+                  <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                    {{ rem.reminderType }}
+                  </span>
+                  <span class="text-xs text-slate-400">To: {{ rem.recipientEmail }}</span>
+                </div>
+                <p class="text-sm text-slate-200">{{ rem.message }}</p>
+              </div>
+              <span class="text-xs text-slate-500">{{ rem.createdAt | date:'short' }}</span>
+            </div>
+          } @empty {
+            <div class="p-10 text-center text-sm text-slate-400">
+              No reminders logged yet. Click <strong>Run Overdue Scan Now</strong> to scan the seeded overdue milestone!
+            </div>
+          }
+        </div>
+      </div>
+    }
+  </main>
+
+  <!-- Create Contract Modal -->
+  @if (showCreateContract()) {
+    <div class="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg p-6 space-y-4">
+        <h3 class="text-lg font-bold text-white">Create Milestone Contract</h3>
+        <div class="space-y-3">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Contract Title</label>
+            <input [(ngModel)]="newContract.title" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-sm text-white" placeholder="e.g., Stripe Billing Migration" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Description</label>
+            <input [(ngModel)]="newContract.description" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-sm text-white" placeholder="Scope overview" />
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Freelancer</label>
+              <select [(ngModel)]="newContract.freelancerId" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-sm text-white">
+                @for (f of freelancers(); track f.id) {
+                  <option [value]="f.id">{{ f.fullName }}</option>
+                }
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Initial Milestone ($ USD)</label>
+              <input [(ngModel)]="newContract.milestoneAmountDollars" type="number" min="10" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-sm text-white" />
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Milestone Title</label>
+              <input [(ngModel)]="newContract.milestoneTitle" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-sm text-white" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Due Date</label>
+              <input [(ngModel)]="newContract.milestoneDueDate" type="date" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-sm text-white" />
+            </div>
+          </div>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button (click)="showCreateContract.set(false)" class="px-4 py-2 rounded-lg bg-slate-800 text-slate-300 text-sm">Cancel</button>
+          <button (click)="createContract()" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold">Create</button>
+        </div>
+      </div>
+    </div>
+  }
+
+  <!-- Resolve Dispute Modal -->
+  @if (resolvingMilestone(); as ms) {
+    <div class="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-6 space-y-4">
+        <h3 class="text-lg font-bold text-white">Resolve Dispute: {{ ms.title }}</h3>
+        <p class="text-xs text-slate-400">Amount Held in Escrow: <strong class="text-white">{{ formatUsd(ms.amountCents) }}</strong></p>
+        <div class="space-y-3">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Resolution Outcome</label>
+            <select [(ngModel)]="resolveForm.resolution" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-sm text-white">
+              <option value="SPLIT">Split Escrow (Client Refund + Freelancer Payout)</option>
+              <option value="REFUND_CLIENT">Full Refund to Client</option>
+              <option value="RELEASE_FREELANCER">Full Release to Freelancer</option>
+            </select>
+          </div>
+          @if (resolveForm.resolution === 'SPLIT') {
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Client Refund Percentage (%)</label>
+              <input [(ngModel)]="resolveForm.clientRefundPercent" type="number" min="1" max="99" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-sm text-white" />
+            </div>
+          }
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Mediator Note</label>
+            <input [(ngModel)]="resolveForm.mediatorNote" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-sm text-white" />
+          </div>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button (click)="resolvingMilestone.set(null)" class="px-4 py-2 rounded-lg bg-slate-800 text-slate-300 text-sm">Cancel</button>
+          <button (click)="confirmResolveDispute()" class="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-sm font-semibold">Execute Resolution</button>
+        </div>
+      </div>
+    </div>
+  }
+</div>

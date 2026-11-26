@@ -1,0 +1,211 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CLIENT
+  FREELANCER
+  ADMIN
+}
+
+enum ContractStatus {
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum MilestoneStatus {
+  DRAFT
+  FUNDED
+  SUBMITTED
+  DISPUTED
+  RELEASED
+  REFUNDED
+}
+
+enum LedgerAccountCode {
+  CLIENT_EXTERNAL
+  ESCROW_HOLD
+  PLATFORM_FEE
+  FREELANCER_PAYOUT
+}
+
+enum LedgerAccountType {
+  EXTERNAL
+  LIABILITY
+  REVENUE
+  PAYOUT
+}
+
+enum EntryDirection {
+  DEBIT
+  CREDIT
+}
+
+enum LedgerReferenceType {
+  MILESTONE_FUND
+  MILESTONE_RELEASE
+  DISPUTE_REFUND
+  DISPUTE_SPLIT
+}
+
+enum PaymentMode {
+  SIMULATOR
+  STRIPE
+}
+
+enum ReminderType {
+  OVERDUE_FUNDING
+  OVERDUE_APPROVAL
+}
+
+model User {
+  id                  String              @id @default(uuid())
+  email               String              @unique
+  passwordHash        String              @map("password_hash")
+  fullName            String              @map("full_name")
+  role                Role
+  stripeAccountId     String?             @map("stripe_account_id")
+  createdAt           DateTime            @default(now()) @map("created_at")
+
+  clientContracts     Contract[]          @relation("ClientContracts")
+  freelancerContracts Contract[]          @relation("FreelancerContracts")
+  idempotencyRecords  IdempotencyRecord[]
+
+  @@map("users")
+}
+
+model Contract {
+  id             String         @id @default(uuid())
+  title          String
+  description    String
+  clientId       String         @map("client_id")
+  freelancerId   String         @map("freelancer_id")
+  platformFeeBps Int            @default(1000) @map("platform_fee_bps")
+  status         ContractStatus @default(ACTIVE)
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+
+  client         User           @relation("ClientContracts", fields: [clientId], references: [id])
+  freelancer     User           @relation("FreelancerContracts", fields: [freelancerId], references: [id])
+  milestones     Milestone[]
+
+  @@map("contracts")
+}
+
+model Milestone {
+  id              String          @id @default(uuid())
+  contractId      String          @map("contract_id")
+  title           String
+  description     String
+  amountCents     Int             @map("amount_cents")
+  dueDate         DateTime        @map("due_date")
+  status          MilestoneStatus @default(DRAFT)
+  deliverableNote String?         @map("deliverable_note")
+  disputeReason   String?         @map("dispute_reason")
+  fundedAt        DateTime?       @map("funded_at")
+  releasedAt      DateTime?       @map("released_at")
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+
+  contract        Contract        @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  paymentRecords  PaymentRecord[]
+  reminderLogs    ReminderLog[]
+
+  @@map("milestones")
+}
+
+model LedgerAccount {
+  id        String            @id @default(uuid())
+  code      LedgerAccountCode @unique
+  name      String
+  type      LedgerAccountType
+  createdAt DateTime          @default(now()) @map("created_at")
+
+  entries   LedgerEntry[]
+
+  @@map("ledger_accounts")
+}
+
+model LedgerTransaction {
+  id            String              @id @default(uuid())
+  referenceType LedgerReferenceType @map("reference_type")
+  referenceId   String              @map("reference_id")
+  description   String
+  createdAt     DateTime            @default(now()) @map("created_at")
+
+  entries       LedgerEntry[]
+
+  @@index([referenceId])
+  @@map("ledger_transactions")
+}
+
+model LedgerEntry {
+  id            String            @id @default(uuid())
+  transactionId String            @map("transaction_id")
+  accountId     String            @map("account_id")
+  direction     EntryDirection
+  amountCents   Int               @map("amount_cents")
+  createdAt     DateTime          @default(now()) @map("created_at")
+
+  transaction   LedgerTransaction @relation(fields: [transactionId], references: [id])
+  account       LedgerAccount     @relation(fields: [accountId], references: [id])
+
+  @@index([transactionId])
+  @@index([accountId])
+  @@map("ledger_entries")
+}
+
+model IdempotencyRecord {
+  id           String   @id @default(uuid())
+  userId       String   @map("user_id")
+  key          String
+  method       String
+  path         String
+  requestHash  String   @map("request_hash")
+  statusCode   Int      @map("status_code")
+  responseBody Json     @map("response_body")
+  createdAt    DateTime @default(now()) @map("created_at")
+  expiresAt    DateTime @map("expires_at")
+
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, key])
+  @@map("idempotency_records")
+}
+
+model PaymentRecord {
+  id                 String      @id @default(uuid())
+  milestoneId        String      @map("milestone_id")
+  mode               PaymentMode
+  externalIntentId   String      @map("external_intent_id")
+  externalTransferId String?     @map("external_transfer_id")
+  amountCents        Int         @map("amount_cents")
+  status             String
+  createdAt          DateTime    @default(now()) @map("created_at")
+
+  milestone          Milestone   @relation(fields: [milestoneId], references: [id], onDelete: Cascade)
+
+  @@index([milestoneId])
+  @@map("payment_records")
+}
+
+model ReminderLog {
+  id             String       @id @default(uuid())
+  milestoneId    String       @map("milestone_id")
+  recipientEmail String       @map("recipient_email")
+  reminderType   ReminderType @map("reminder_type")
+  message        String
+  channel        String       @default("UI_LOG")
+  createdAt      DateTime     @default(now()) @map("created_at")
+
+  milestone      Milestone    @relation(fields: [milestoneId], references: [id], onDelete: Cascade)
+
+  @@index([milestoneId])
+  @@map("reminder_logs")
+}
